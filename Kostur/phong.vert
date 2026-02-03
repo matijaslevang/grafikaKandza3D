@@ -20,4 +20,5 @@ void main()
 	gl_Position = uP * uV * vec4(chFragPos, 1.0);
 	chNor = mat3(transpose(inverse(uM))) * inNor; //Inverziju matrica bolje racunati na CPU
 	chCol = inColor;
+	chTex = inTex;
 }

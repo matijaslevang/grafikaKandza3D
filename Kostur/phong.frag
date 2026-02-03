@@ -17,6 +17,7 @@ struct Material {
 in vec3 chNor;
 in vec3 chFragPos;
 in vec4 chCol;
+in vec2 chTex;
 
 out vec4 outCol;
 
@@ -28,6 +29,9 @@ uniform vec3 uObjectColor;                      // per-object base color/tint
 const int MAX_POINT_LIGHTS = 1;
 uniform int uNumPointLights;                    // usually 0 or 1 in your case
 uniform Light uPointLights[MAX_POINT_LIGHTS];
+
+uniform sampler2D uTexture;
+uniform int uUseTexture;
 
 vec3 CalcPointLight(Light light, vec3 normal, vec3 fragPos, vec3 viewDir) {
     vec3 lightDir = normalize(light.pos - fragPos);
@@ -66,7 +70,19 @@ void main()
         totalLighting += CalcPointLight(uPointLights[i], normal, chFragPos, viewDir);
     }
 
-    vec3 resultColor = totalLighting * uObjectColor * chCol.rgb;
+    // Base color = object color * vertex color * lighting
+    vec3 litColor = totalLighting * uObjectColor * chCol.rgb;
 
-    outCol = vec4(clamp(resultColor, 0.0, 1.0), chCol.a);
+    // NEW: decide whether to use texture or not
+    vec4 finalColor;
+    if (uUseTexture == 1) {
+        vec4 texColor = texture(uTexture, chTex);
+        finalColor = texColor * vec4(uObjectColor, chCol.a);
+        // Alternative (most common for HUD): ignore lighting for 2D overlay
+        // finalColor = texColor * vec4(uObjectColor, chCol.a);
+    } else {
+        finalColor = vec4(litColor, chCol.a);
+    }
+
+    outCol = vec4(clamp(finalColor, 0.0, 1.0));
 }

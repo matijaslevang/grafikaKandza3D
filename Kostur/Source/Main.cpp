@@ -85,6 +85,15 @@ bool isMikuPrize = false;
 bool gameMode = false;
 bool prizeMode = false;
 
+unsigned int hudTexture;
+unsigned int hudShader;
+GLint hudLocPos = -1;
+GLint hudLocScale = -1;
+GLint hudLocAlpha = -1;
+GLint hudLocUseTex1 = -1;
+GLint hudLocBlend = -1;
+GLuint hudVAO = 0;
+
 glm::vec3 lampPos(0.01f, 0.335f, 0.11f);
 float lampRadius = 0.005f;
 
@@ -96,6 +105,56 @@ float lastX, lastY = 500.0f; // Ekran nam je 1000 x 1000 piksela, kursor je inic
 float yaw = -90.0f, pitch = 0.0f; // yaw -90: kamera gleda u pravcu z ose; pitch = 0: kamera gleda vodoravno
 glm::vec3 cameraFront = glm::vec3(0.0, 0.0, -1.0); // at-vektor je inicijalno u pravcu z ose
 float fov = 90.0f;
+
+// Call once after glewInit() — create a unit quad we'll scale/translate
+void initHUD() {
+    float verts[] = {
+        -1, -1, 0, 0,
+         1, -1, 1, 0,
+         1,  1, 1, 1,
+        -1,  1, 0, 1
+    };
+
+    GLuint vbo;
+    glGenVertexArrays(1, &hudVAO);
+    glGenBuffers(1, &vbo);
+
+    glBindVertexArray(hudVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STATIC_DRAW);
+
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+
+    glBindVertexArray(0);
+}
+
+void drawName(GLuint tex, float x, float y, float sx, float sy) {
+    if (sy < 0.0f) sy = sx;
+
+    GLint prevTexture = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTexture);
+
+    glUseProgram(hudShader);
+    glDisable(GL_DEPTH_TEST);
+
+    glUniform2f(hudLocPos, x, y);
+    glUniform2f(hudLocScale, sx, sy);
+    glUniform1f(hudLocAlpha, 1.0f);
+    glUniform1i(hudLocUseTex1, 0);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+
+    glBindVertexArray(hudVAO);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prevTexture);
+}
 
 void screenPosToWorldRay(
     double mouseX, double mouseY,               // mouse position, in pixels, from bottom-left
@@ -438,6 +497,7 @@ int main()
 
     if (glewInit() != GLEW_OK) return endProgram("GLEW nije uspeo da se inicijalizuje.");
 
+    initHUD();
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
@@ -1051,6 +1111,7 @@ int main()
 
     unsigned int phongShader = createShader("phong.vert", "phong.frag");
     Shader phongTextureShader("phongTexture.vert", "phongTexture.frag");
+    hudShader = createShader("basic.vert", "basic.frag");
 
     /*frameTextureNormal = preprocessTexture("Resources/frameTextureNormal.png");
     frameTextureCoinSlot = preprocessTexture("Resources/frameTextureCoinSlot.png");
@@ -1058,6 +1119,7 @@ int main()
     floorTexture  = preprocessTexture("Resources/floorTexture.png");*/
     Model bunnyToy("Resources/7/models/7.obj");
     Model mikuToy("Resources/Default.obj");
+    hudTexture = preprocessTexture("Resources/name.png");
 
     phongTextureShader.use();
     phongTextureShader.setVec3("uLightPos", 0, 2, 2);
@@ -1249,6 +1311,12 @@ int main()
     GLint pointLightsKDLoc = glGetUniformLocation(phongShader, "uPointLights[0].kD");
     GLint pointLightsKSLoc = glGetUniformLocation(phongShader, "uPointLights[0].kS");
 
+    hudLocPos = glGetUniformLocation(hudShader, "uPos");
+    hudLocScale = glGetUniformLocation(hudShader, "uScale");
+    hudLocAlpha = glGetUniformLocation(hudShader, "uAlpha");
+    hudLocUseTex1 = glGetUniformLocation(hudShader, "useTex1");
+    hudLocBlend = glGetUniformLocation(hudShader, "uBlend");
+
     glm::vec3 vector_white = glm::vec3(1.0f, 1.0f, 1.0f);
     glm::vec3 vector_black = glm::vec3(0.0f, 0.0f, 0.0f);
     glm::vec3 vector_red = glm::vec3(1.0f, 0.0f, 0.0f);
@@ -1281,6 +1349,8 @@ int main()
 
     glClearColor(0.2f, 0.8f, 0.6f, 1.0f);
 
+    bool wasEnabled = false;
+
     while (!glfwWindowShouldClose(window))
     {
         double initFrameTime = glfwGetTime();
@@ -1294,10 +1364,12 @@ int main()
         if (glfwGetKey(window, GLFW_KEY_1) == GLFW_PRESS)
         {
             glEnable(GL_DEPTH_TEST); //Ukljucivanje testiranja Z bafera
+            wasEnabled = true;
         }
         if (glfwGetKey(window, GLFW_KEY_2) == GLFW_PRESS)
         {
             glDisable(GL_DEPTH_TEST);
+            wasEnabled = false;
         }
 
         //Odstranjivanje lica (Prethodno smo podesili koje lice uklanjamo sa glCullFace)
@@ -1664,6 +1736,62 @@ int main()
             phongShader, modelLoc, model, objectColorLoc);
         glUniform3f(objectColorLoc, 1.0f, 1.0f, 1.0f);
 
+        /*{
+            int w, h;
+            glfwGetFramebufferSize(window, &w, &h);   // or use your screenWidth/Height
+            glDisable(GL_DEPTH_TEST);           // important — overlay on top
+
+            // Simple colored shader — you can reuse phong but easier with minimal one
+            // If you don't have a 2D shader yet, use this quick passthrough:
+            glUseProgram(phongShader);          // or create a separate simple shader
+
+            // Ortho matrix: (0,0) = bottom-left, width/height = pixels
+            
+
+            glm::mat4 ortho = glm::ortho(0.0f, (float)w, 0.0f, (float)h, -1.0f, 1.0f);
+
+            // Important: override projection & view (no camera rotation for HUD)
+            glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(ortho));
+            glm::mat4 identity = glm::mat4(1.0f);
+            glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(identity));
+
+            glm::vec3 oldColor;
+            glGetUniformfv(phongShader, objectColorLoc, glm::value_ptr(oldColor));
+
+            // Now set black for HUD
+            glUniform3f(objectColorLoc, 0.0f, 0.0f, 0.0f);
+
+            // ... rest of your HUD code (ortho, identity view, translate+scale, draw) ...
+
+            // Restore the color the 3D objects were using
+            glUniform3f(objectColorLoc, oldColor.r, oldColor.g, oldColor.b);
+
+            // Position & size in pixels (upper right)
+            float rectWidth = 520.0f;
+            float rectHeight = 140.0f;
+            float margin = 20.0f;
+
+            glm::mat4 hudModel = glm::mat4(1.0f);
+            hudModel = glm::translate(hudModel, glm::vec3(w - rectWidth - margin, h - rectHeight - margin, 0.0f));
+            hudModel = glm::scale(hudModel, glm::vec3(rectWidth, rectHeight, 1.0f));
+
+            glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(hudModel));
+
+            glBindVertexArray(hudVAO);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+            glBindVertexArray(0);
+
+            // Restore 3D state for next frame (optional but good practice)
+            if (wasEnabled)
+            glEnable(GL_DEPTH_TEST);
+        }*/
+
+        drawName(hudTexture, 0.8f, 0.9f, 0.2f, 0.075f);
+
+        if (wasEnabled) {
+            glEnable(GL_DEPTH_TEST);
+        }
+        
         while (glfwGetTime() - initFrameTime < 1 / 75.0) {}
         glfwSwapBuffers(window);
         glfwPollEvents();
